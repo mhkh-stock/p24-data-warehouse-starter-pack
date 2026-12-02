@@ -42,7 +42,7 @@ adds the economics; the marts (`mart_sales`, `mart_inventory`,
 
 **Gross profit = line total − qty × cost price.** Cost price is the
 product master's standard cost, not the per-PO unit cost (which
-moves ±3% around it) — so profit is the margin on the price list,
+moves about ±3% around it) — so profit is the margin on the price list,
 not on each individual purchase. **Margin % = gross profit / gross
 sales = 8.60%** — a wholesale margin: thin, high volume.
 
@@ -88,10 +88,12 @@ about the real market.
 | `data/raw/sales_SAMPLE.csv` | The sales file: 600 lines, 592 clean + 8 planted defects |
 | `data/raw/purchases_SAMPLE.csv` | The purchase file: 180 lines, 8 suppliers, 40 products |
 | `data/raw/products_SAMPLE.csv` | The product master: 40 products, 8 categories |
-| `data/processed/warehouse.db` | The built warehouse (SQLite — NOT committed; rebuilds from the scripts) |
 | `data/processed/fact_sales.csv` | The fact table as a CSV (592 rows) |
+| `data/processed/fact_purchases.csv` | The purchase fact table as a CSV (180 rows) |
 | `data/processed/mart_inventory.csv` | Stock on hand per product (40 rows) |
 | `data/processed/mart_supplier_spend.csv` | Spend per supplier (8 rows) |
+| `data/processed/sales_by_category.csv` | Sales rollup by category (8 rows) |
+| `data/processed/sales_by_month.csv` | Sales rollup by month (6 rows) |
 | `data/README.md` | Data dictionary + planted defects + known quirks |
 | `sql/schema.sql` | Star schema DDL: 2 facts + 4 dimensions + 3 raw landing tables |
 | `sql/stg_sales.sql`, `stg_purchases.sql`, `stg_products.sql` | Staging models (cleaning + rejection guards) |
@@ -103,7 +105,7 @@ about the real market.
 | `src/build_warehouse.py` | Runs schema + models in order into `warehouse.db`, prints row counts |
 | `src/run_tests.py` | Runs all 16 tests, prints PASS/FAIL per test + summary |
 | `src/build_workbook.py` | Builds the workbook: 5 sheets, live formulas |
-| `src/checks.py` | Verification suite — 100+ checks, all passing (incl. LibreOffice recalc) |
+| `src/checks.py` | Verification suite — 195 checks, all passing (incl. LibreOffice recalc) |
 | `requirements.txt` | Pinned: `openpyxl==3.1.2` (Python 3.12) |
 
 ## How it fits together
@@ -118,7 +120,7 @@ Client CSVs (sales, purchases, products) ──▶ raw_* tables ──▶ stg_* 
                                               mart_inventory + mart_supplier_spend
                                                         ▼
                                               src/build_workbook.py ──▶ warehouse_health_SAMPLE.xlsx
-                                                        ▲ src/checks.py verifies all of it (100+ checks)
+                                                        ▲ src/checks.py verifies all of it (195 checks)
 ```
 
 ## Headline numbers (SAMPLE — Khan Traders, 6 months)
@@ -155,8 +157,8 @@ Client CSVs (sales, purchases, products) ──▶ raw_* tables ──▶ stg_* 
 
 Flour & Atta moves the most units (1,484) at the lowest ticket;
 Cooking Oil & Ghee brings the most rupees (PKR 5,510,600) on the
-fewest units per rupee. Spices & Masala and Household & Cleaning
-carry the best margins (9.56% and 10.06%); Cooking Oil & Ghee the
+fewest units per rupee. Household & Cleaning and Flour & Atta
+carry the best margins (10.06% and 10.03%); Cooking Oil & Ghee the
 thinnest (6.95%) — the category that earns the most also earns the
 least per rupee.
 
@@ -197,16 +199,17 @@ alone is a fifth of the money — the dependency to watch first.
    rejects them, but the source file keeps producing them. Whoever
    types the sales must get a product list to pick from (no free
    typing of product codes) and the sheet must compute the line
-   total itself — that alone removes 3 of the 4 defect types.
+   total itself and refuse a quantity of zero or less — that alone
+   removes 3 of the 4 defect types.
 2. **Watch the Noor Oil Mills dependency: PKR 6,852,460 — 20.99% of
    all purchase spend — goes to one supplier, and Cooking Oil &
    Ghee is both the biggest sales category (PKR 5,510,600) and the
    thinnest margin (6.95%).** If that supplier raises prices or
    fails to deliver, the biggest revenue line is the one that
    hurts. Line up a second oil supplier before the next quarter.
-3. **Push the high-margin categories: Spices & Masala (9.56%) and
-   Household & Cleaning (10.06%) earn the best margin per rupee
-   but sit 4th and 8th by sales.** They are the categories where an
+3. **Push the high-margin categories: Household & Cleaning (10.06%)
+   and Flour & Atta (10.03%) earn the best margin per rupee
+   but sit 8th and 6th by sales.** They are the categories where an
    extra rupee of sales keeps the most profit — worth a push to the
    shops that already buy them, before chasing more low-margin oil
    volume.
@@ -222,11 +225,12 @@ total matches the recompute exactly, with zero error values.
 ## Reproduce it (2 minutes)
 
 ```bash
+pip install -r requirements.txt   # once — installs openpyxl (workbook + checks)
 python3 src/generate_data.py    # rebuild the SAMPLE files (seed 20261120)
 python3 src/build_warehouse.py  # schema + models → data/processed/warehouse.db
 python3 src/run_tests.py        # 16 tests — expect 16/16 passing
 python3 src/build_workbook.py   # outputs/warehouse_health_SAMPLE.xlsx
-python3 src/checks.py           # 100+ checks — expect all passing
+python3 src/checks.py           # 195 checks — expect all passing
 ```
 
 On a real client file, replace the three CSVs in `data/raw/` with the

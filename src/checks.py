@@ -188,6 +188,12 @@ def main():
         check(f"category reconciles: {cat}", a == b, f"PKR {a:,}")
     check("category grosses sum to total gross",
           q(conn, "SELECT SUM(line_total_pkr) FROM int_sales_enriched") == fact_gross)
+    top_margins = conn.execute("""SELECT category,
+        100.0 * SUM(gross_profit_pkr) / SUM(line_total_pkr) AS m
+        FROM int_sales_enriched GROUP BY category ORDER BY m DESC LIMIT 2""").fetchall()
+    check("best margins: Household & Cleaning first, Flour & Atta second",
+          [c for c, _ in top_margins] == ["Household & Cleaning", "Flour & Atta"],
+          ", ".join(f"{c} {m:.2f}%" for c, m in top_margins))
 
     # ---------- 9. per-supplier reconciliation ----------
     sups = conn.execute("SELECT supplier_id FROM dim_supplier").fetchall()
@@ -200,6 +206,12 @@ def main():
         check(f"supplier spend reconciles: {sup}", a == b, f"PKR {a:,}")
     check("supplier spends sum to total purchase spend",
           q(conn, "SELECT SUM(total_spend_pkr) FROM mart_supplier_spend") == fact_spend)
+    max_dev = q(conn, """SELECT MAX(ABS(1.0 * f.unit_cost_pkr / p.cost_price_pkr - 1))
+        FROM fact_purchases f JOIN dim_product p
+        ON p.product_code = f.product_code""")
+    check("purchase unit costs stay within about 3% of master cost (max 3.5%)",
+          max_dev is not None and max_dev <= 0.035,
+          f"max deviation {100.0 * max_dev:.2f}%" if max_dev is not None else "no purchases")
 
     # ---------- 10. per-month reconciliation ----------
     for m in ["2026-01", "2026-02", "2026-03", "2026-04", "2026-05", "2026-06"]:
@@ -266,51 +278,72 @@ def main():
     check("inventory TOTAL row is SUM formulas",
           str(wb["Inventory value"].cell(row=42, column=7).value).startswith("=SUM("))
 
-    # LibreOffice headless recalc, then compare cached values to the database
-    if RECALC_DIR.exists():
-        shutil.rmtree(RECALC_DIR)
-    RECALC_DIR.mkdir(parents=True)
-    res = subprocess.run(
-        ["soffice", "--headless", "--calc", "--convert-to", "xlsx",
-         "--outdir", str(RECALC_DIR), str(WB)],
-        capture_output=True, text=True, timeout=120)
-    recalc_file = RECALC_DIR / WB.name
-    check("LibreOffice recalculated the workbook", res.returncode == 0 and recalc_file.exists())
-    if recalc_file.exists():
-        rwb = load_workbook(recalc_file, data_only=True)
-        errors = []
-        for sh in rwb.sheetnames:
-            for row in rwb[sh].iter_rows():
-                for c in row:
-                    if isinstance(c.value, str) and c.value.startswith("#"):
-                        errors.append(f"{sh}!{c.coordinate}={c.value}")
-        check("recalculated workbook has zero error values", not errors, "; ".join(errors[:5]))
-        h = rwb["Health"]
-        health = {row[0]: row[1] for row in h.iter_rows(values_only=True)
-                  if row[0] and row[1] is not None}
-        check("recalc: Health sales gross = PKR 27,211,450",
-              health.get("Sales gross, clean (PKR)") == 27211450,
-              health.get("Sales gross, clean (PKR)"))
-        check("recalc: Health gross profit = PKR 2,339,510",
-              health.get("Gross profit, clean (PKR)") == 2339510,
-              health.get("Gross profit, clean (PKR)"))
-        check("recalc: Health purchase spend = PKR 32,640,300",
-              health.get("Purchase spend (PKR)") == 32640300,
-              health.get("Purchase spend (PKR)"))
-        check("recalc: Health inventory value = PKR 7,724,910",
-              health.get("Inventory value at cost (PKR)") == 7724910,
-              health.get("Inventory value at cost (PKR)"))
-        check("recalc: test pass rate = 100%",
-              health.get("Test pass rate") == 1, health.get("Test pass rate"))
-        check("recalc: category TOTAL gross = PKR 27,211,450",
-              rwb["Sales by category"].cell(row=10, column=4).value == 27211450)
-        check("recalc: inventory TOTAL value = PKR 7,724,910",
-              rwb["Inventory value"].cell(row=42, column=7).value == 7724910)
-        check("recalc: supplier TOTAL spend = PKR 32,640,300",
-              rwb["Supplier spend"].cell(row=10, column=5).value == 32640300)
-        check("recalc: supplier share total = 100%",
-              abs(rwb["Supplier spend"].cell(row=10, column=6).value - 1.0) < 1e-9)
-    shutil.rmtree(RECALC_DIR, ignore_errors=True)
+    # LibreOffice headless recalc, then compare cached values to the database.
+    # If LibreOffice is not installed, the recalc checks fail with a clear
+    # message instead of the suite dying on a missing binary.
+    recalc_names = [
+        "LibreOffice recalculated the workbook",
+        "recalculated workbook has zero error values",
+        "recalc: Health sales gross = PKR 27,211,450",
+        "recalc: Health gross profit = PKR 2,339,510",
+        "recalc: Health purchase spend = PKR 32,640,300",
+        "recalc: Health inventory value = PKR 7,724,910",
+        "recalc: test pass rate = 100%",
+        "recalc: category TOTAL gross = PKR 27,211,450",
+        "recalc: inventory TOTAL value = PKR 7,724,910",
+        "recalc: supplier TOTAL spend = PKR 32,640,300",
+        "recalc: supplier share total = 100%",
+    ]
+    if shutil.which("soffice") is None:
+        for _name in recalc_names:
+            check(_name, False,
+                  "LibreOffice (soffice) not installed — install it to run the recalc checks")
+    else:
+        # LibreOffice headless recalc, then compare cached values to the database
+        if RECALC_DIR.exists():
+            shutil.rmtree(RECALC_DIR)
+        RECALC_DIR.mkdir(parents=True)
+        res = subprocess.run(
+            ["soffice", "--headless", "--calc", "--convert-to", "xlsx",
+             "--outdir", str(RECALC_DIR), str(WB)],
+            capture_output=True, text=True, timeout=120)
+        recalc_file = RECALC_DIR / WB.name
+        check("LibreOffice recalculated the workbook", res.returncode == 0 and recalc_file.exists())
+        if recalc_file.exists():
+            rwb = load_workbook(recalc_file, data_only=True)
+            errors = []
+            for sh in rwb.sheetnames:
+                for row in rwb[sh].iter_rows():
+                    for c in row:
+                        if isinstance(c.value, str) and c.value.startswith("#"):
+                            errors.append(f"{sh}!{c.coordinate}={c.value}")
+            check("recalculated workbook has zero error values", not errors, "; ".join(errors[:5]))
+            h = rwb["Health"]
+            health = {row[0]: row[1] for row in h.iter_rows(values_only=True)
+                      if row[0] and row[1] is not None}
+            check("recalc: Health sales gross = PKR 27,211,450",
+                  health.get("Sales gross, clean (PKR)") == 27211450,
+                  health.get("Sales gross, clean (PKR)"))
+            check("recalc: Health gross profit = PKR 2,339,510",
+                  health.get("Gross profit, clean (PKR)") == 2339510,
+                  health.get("Gross profit, clean (PKR)"))
+            check("recalc: Health purchase spend = PKR 32,640,300",
+                  health.get("Purchase spend (PKR)") == 32640300,
+                  health.get("Purchase spend (PKR)"))
+            check("recalc: Health inventory value = PKR 7,724,910",
+                  health.get("Inventory value at cost (PKR)") == 7724910,
+                  health.get("Inventory value at cost (PKR)"))
+            check("recalc: test pass rate = 100%",
+                  health.get("Test pass rate") == 1, health.get("Test pass rate"))
+            check("recalc: category TOTAL gross = PKR 27,211,450",
+                  rwb["Sales by category"].cell(row=10, column=4).value == 27211450)
+            check("recalc: inventory TOTAL value = PKR 7,724,910",
+                  rwb["Inventory value"].cell(row=42, column=7).value == 7724910)
+            check("recalc: supplier TOTAL spend = PKR 32,640,300",
+                  rwb["Supplier spend"].cell(row=10, column=5).value == 32640300)
+            check("recalc: supplier share total = 100%",
+                  abs(rwb["Supplier spend"].cell(row=10, column=6).value - 1.0) < 1e-9)
+        shutil.rmtree(RECALC_DIR, ignore_errors=True)
 
     # ---------- 15. .gitignore keeps the .db out of the repo ----------
     gi = (ROOT / ".gitignore").read_text(encoding="utf-8")

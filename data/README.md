@@ -102,7 +102,7 @@ dimension loader, not as CSVs:
 - **The 8.60% margin is a wholesale margin, not a retail one.** Khan
   Traders is a distributor: thin margins on high volume. Gross profit
   uses the product master's standard cost price, not the per-PO unit
-  cost (which moves ±3% around it) — so profit is the margin on the
+  cost (which moves about ±3% around it) — so profit is the margin on the
   price list, not on each individual purchase.
 - **January looks like the best month (PKR 5,881,460) and February the
   weakest (PKR 3,159,800).** That is the sample's own seasonality

@@ -82,6 +82,7 @@ recalculated in LibreOffice with zero error values.
 ## How to re-run
 
 ```bash
+pip install -r requirements.txt   # once — installs openpyxl (workbook + checks)
 python3 src/build_warehouse.py   # rebuild warehouse.db + processed CSVs
 python3 src/run_tests.py         # 16 tests — expect 16/16 passing
 python3 src/build_workbook.py    # rebuild outputs/warehouse_health_SAMPLE.xlsx

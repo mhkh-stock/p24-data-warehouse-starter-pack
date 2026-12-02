@@ -40,7 +40,7 @@ PKR 27,211,450 clean sales gross, PKR 2,339,510 gross profit at
 8.60% margin, PKR 32,640,300 purchase spend, PKR 7,724,910
 inventory value, 241 orders across 25 shops, 8 planted defects
 found exactly (2 duplicates, 3 qty ≤ 0, 2 unknown products,
-1 wrong total), 16/16 data-quality tests passing, 100+ automated
+1 wrong total), 16/16 data-quality tests passing, 195 automated
 checks passing including a LibreOffice recalculation of the
 workbook with zero error values, biggest category Cooking Oil &
 Ghee at PKR 5,510,600, biggest supplier Noor Oil Mills at
