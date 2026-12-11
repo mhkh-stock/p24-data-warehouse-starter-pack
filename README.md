@@ -105,7 +105,7 @@ about the real market.
 | `src/build_warehouse.py` | Runs schema + models in order into `warehouse.db`, prints row counts |
 | `src/run_tests.py` | Runs all 16 tests, prints PASS/FAIL per test + summary |
 | `src/build_workbook.py` | Builds the workbook: 5 sheets, live formulas |
-| `src/checks.py` | Verification suite — 195 checks, all passing (incl. LibreOffice recalc) |
+| `src/checks.py` | Verification suite — 201 checks, all passing (incl. LibreOffice recalc) |
 | `requirements.txt` | Pinned: `openpyxl==3.1.2` (Python 3.12) |
 
 ## How it fits together
@@ -120,7 +120,7 @@ Client CSVs (sales, purchases, products) ──▶ raw_* tables ──▶ stg_* 
                                               mart_inventory + mart_supplier_spend
                                                         ▼
                                               src/build_workbook.py ──▶ warehouse_health_SAMPLE.xlsx
-                                                        ▲ src/checks.py verifies all of it (195 checks)
+                                                        ▲ src/checks.py verifies all of it (201 checks)
 ```
 
 ## Headline numbers (SAMPLE — Khan Traders, 6 months)
@@ -230,11 +230,15 @@ python3 src/generate_data.py    # rebuild the SAMPLE files (seed 20261120)
 python3 src/build_warehouse.py  # schema + models → data/processed/warehouse.db
 python3 src/run_tests.py        # 16 tests — expect 16/16 passing
 python3 src/build_workbook.py   # outputs/warehouse_health_SAMPLE.xlsx
-python3 src/checks.py           # 195 checks — expect all passing
+python3 src/checks.py           # 201 checks — expect all passing
 ```
 
 On a real client file, replace the three CSVs in `data/raw/` with the
 client's exports (same columns) and skip `generate_data.py` — add the
-client's customer and supplier lists to `sql/load_dimensions.sql` and
-everything downstream runs unchanged. The `.db` file is never
-committed; it rebuilds from the scripts.
+client's customer and supplier lists to `sql/load_dimensions.sql`, set
+the `dim_date` range to the client's period, and adjust the sample
+expectations in tests t01–t04 (this sample's planted-defect counts) and
+t12–t14 (its period and product count); the staging models, marts and
+workbook then run unchanged — every workbook total-row position and
+Method-sheet figure is computed from the warehouse, not typed from the
+sample. The `.db` file is never committed; it rebuilds from the scripts.

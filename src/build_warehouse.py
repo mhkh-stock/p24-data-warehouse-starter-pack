@@ -17,6 +17,7 @@ Usage:  python3 src/build_warehouse.py
 """
 import csv
 import sqlite3
+import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -58,6 +59,16 @@ def one(conn, sql):
 
 
 def main():
+    # Preflight before touching the existing warehouse: a missing input
+    # must fail cleanly and leave the previous warehouse.db in place.
+    needed = [SQL / "schema.sql"] + [SQL / m for m in MODELS] + [
+        ROOT / "data/raw/sales_SAMPLE.csv",
+        ROOT / "data/raw/purchases_SAMPLE.csv",
+        ROOT / "data/raw/products_SAMPLE.csv"]
+    missing = [str(f.relative_to(ROOT)) for f in needed if not f.exists()]
+    if missing:
+        print("missing input file(s): " + ", ".join(missing))
+        sys.exit(1)
     PROCESSED.mkdir(parents=True, exist_ok=True)
     if DB.exists():
         DB.unlink()
@@ -86,9 +97,6 @@ def main():
         print(f"ran {model}")
 
     # --- rejection breakdown (why each raw sale line was dropped) ---
-    dup = one(conn, """SELECT COUNT(*) FROM (
-        SELECT 1 FROM raw_sales GROUP BY order_id, sale_date, customer_id,
-        product_code, qty, unit_price_pkr, line_total_pkr HAVING COUNT(*) > 1)""")
     # duplicate *extra* lines = total rows - distinct rows
     dup_extra = n_sales - one(conn, """SELECT COUNT(*) FROM (
         SELECT DISTINCT order_id, sale_date, customer_id, product_code,

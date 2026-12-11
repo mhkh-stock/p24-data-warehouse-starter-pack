@@ -42,7 +42,21 @@ def q(conn, sql):
 
 
 def main():
-    conn = sqlite3.connect(DB)
+    # Preflight: a missing warehouse / workbook / raw file must fail
+    # cleanly with the fix named, not die on a traceback (and connecting
+    # to a missing .db would silently create an empty one).
+    needed = [(DB, "run python3 src/build_warehouse.py first"),
+              (WB, "run python3 src/build_workbook.py first"),
+              (ROOT / "data/raw/sales_SAMPLE.csv", "run python3 src/generate_data.py"),
+              (ROOT / "data/raw/purchases_SAMPLE.csv", "run python3 src/generate_data.py"),
+              (ROOT / "data/raw/products_SAMPLE.csv", "run python3 src/generate_data.py")]
+    missing = [(f, hint) for f, hint in needed if not f.exists()]
+    if missing:
+        for f, hint in missing:
+            print(f"FAIL  missing input: {f.relative_to(ROOT)} — {hint}")
+        print(f"\n0/{len(missing)} required inputs present — checks not run")
+        sys.exit(1)
+    conn = sqlite3.connect(f"file:{DB}?mode=ro", uri=True)
 
     # ---------- 1. files present ----------
     expected_files = [
@@ -277,6 +291,72 @@ def main():
           str(wb["Supplier spend"].cell(row=10, column=5).value).startswith("=SUM("))
     check("inventory TOTAL row is SUM formulas",
           str(wb["Inventory value"].cell(row=42, column=7).value).startswith("=SUM("))
+
+    # Every formula cell, not just the TOTAL row's money column: a wrong
+    # margin/share/lines formula in a middle row must fail here.
+    def total_row_of(sheet):
+        for r in range(2, sheet.max_row + 1):
+            if sheet.cell(row=r, column=1).value == "TOTAL":
+                return r
+        return None
+
+    cat_t = total_row_of(cat_ws)
+    sup_ws = wb["Supplier spend"]
+    sup_t = total_row_of(sup_ws)
+    inv_ws = wb["Inventory value"]
+    inv_t = total_row_of(inv_ws)
+    check("workbook: every category margin cell is a live =E/D formula",
+          cat_t is not None and all(
+              cat_ws.cell(row=r, column=6).value == f"=E{r}/D{r}"
+              for r in range(2, cat_t + 1)),
+          f"rows 2..{cat_t}")
+    check("workbook: every supplier share cell divides by the TOTAL spend cell",
+          sup_t is not None and all(
+              sup_ws.cell(row=r, column=6).value == f"=E{r}/$E${sup_t}"
+              for r in range(2, sup_t)),
+          f"rows 2..{sup_t - 1 if sup_t else '?'}")
+    sum_specs = [(cat_ws, cat_t, [2, 3, 4, 5]), (sup_ws, sup_t, [2, 3, 4, 5]),
+                 (inv_ws, inv_t, [4, 5, 6, 7])]
+    check("workbook: every TOTAL cell is a SUM over all data rows",
+          all(t is not None and all(
+              sheet.cell(row=t, column=c).value
+              == f"=SUM({chr(64 + c)}2:{chr(64 + c)}{t - 1})"
+              for c in cols)
+              for sheet, t, cols in sum_specs))
+    health_formulas = {row[0]: row[1] for row in ws.iter_rows(values_only=True)
+                       if row[0] and isinstance(row[1], str)
+                       and row[1].startswith("=")}
+    check("workbook: Health money formulas point at the detail TOTAL rows",
+          health_formulas.get("Sales gross, clean (PKR)")
+          == f"='Sales by category'!D{cat_t}"
+          and health_formulas.get("Gross profit, clean (PKR)")
+          == f"='Sales by category'!E{cat_t}"
+          and health_formulas.get("Purchase spend (PKR)")
+          == f"='Supplier spend'!E{sup_t}"
+          and health_formulas.get("Inventory value at cost (PKR)")
+          == f"='Inventory value'!G{inv_t}")
+    wb_src = (ROOT / "src/build_workbook.py").read_text(encoding="utf-8")
+    check("build_workbook.py hardcodes no sample row positions or counts",
+          not any(lit in wb_src for lit in
+                  ["D10", "E10", "G42", "$E$10", "592", "PRD-999", "PRD-888"]))
+    # t01 must count extra duplicate lines, not duplicate groups: adding a
+    # third copy of an already-duplicated line (3 extra lines) must make
+    # it fail. Run against a throwaway copy so the warehouse is untouched.
+    import tempfile
+    with tempfile.TemporaryDirectory(dir=ROOT / "outputs") as td:
+        mut = sqlite3.connect(Path(td) / "mut.db")
+        conn.backup(mut)
+        cols = ("order_id, sale_date, customer_id, product_code, qty, "
+                "unit_price_pkr, line_total_pkr")
+        mut.execute(f"INSERT INTO raw_sales ({cols}) SELECT {cols} "
+                    "FROM raw_sales WHERE raw_line_no = 30")
+        t01 = (ROOT / "sql/tests/t01_raw_duplicate_lines.sql").read_text(
+            encoding="utf-8")
+        violations = mut.execute(t01).fetchall()
+        mut.close()
+    check("t01 counts extra duplicate lines (a third copy makes it fail)",
+          len(violations) == 1 and "found 3" in str(violations[0]),
+          str(violations))
 
     # LibreOffice headless recalc, then compare cached values to the database.
     # If LibreOffice is not installed, the recalc checks fail with a clear
