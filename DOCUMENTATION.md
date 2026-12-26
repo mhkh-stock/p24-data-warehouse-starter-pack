@@ -56,7 +56,7 @@ One more requirement sits under all five: the owner must be able to trust the an
 
 The deliverables are the warehouse itself, a data-quality report, and a live Excel health workbook, backed by six processed CSV files and a JSON test file.
 
-An honest note on where the files live. The warehouse database and the workbook are binary files. They are built by the scripts and they exist in my local copy, but they are not committed to this GitHub repo. The repo carries the raw data, the processed CSV files, the report, the JSON, every SQL model, and every script needed to rebuild the rest. Section 10 gives the rebuild steps, and section 13 lists exactly what is in the repo and what is local-only.
+An honest note on where the files live. The workbook (`outputs/warehouse_health_SAMPLE.xlsx`) is committed to this GitHub repo, so it can be opened straight from a clone. The warehouse database (`data/processed/warehouse.db`) is the one binary file that is not committed: it is built locally by the scripts and excluded by `.gitignore`, because it rebuilds exactly from the raw CSV files. The repo carries the raw data, the processed CSV files, the workbook, the report, the JSON, every SQL model, and every script needed to rebuild the database. Section 10 gives the rebuild steps, and section 13 lists exactly what is in the repo and what is local-only.
 
 **The warehouse** (`data/processed/warehouse.db`, built locally) holds 15 tables: 3 raw landing tables, 3 staging tables, 1 intermediate table, 4 dimensions, 2 facts, and 2 marts. The headline numbers it proves:
 
@@ -71,7 +71,7 @@ An honest note on where the files live. The warehouse database and the workbook 
 
 **The data-quality report** (`outputs/dq_report.md`, in this repo) carries the headline numbers, all 16 test results, every defect with its raw line numbers and its fix, and the reconciliation: raw gross PKR 27,321,100 minus rejected PKR 109,650 equals clean gross PKR 27,211,450.
 
-**The health workbook** (`outputs/warehouse_health_SAMPLE.xlsx`, built locally) has 5 sheets: Health, Sales by category, Inventory value, Supplier spend, and Method. Every total row is a SUM formula. Every margin and share is a division formula. The Health sheet's money totals point at the TOTAL cells of the detail sheets. Section 8 describes each sheet.
+**The health workbook** (`outputs/warehouse_health_SAMPLE.xlsx`, in this repo and rebuilt by `src/build_workbook.py`) has 5 sheets: Health, Sales by category, Inventory value, Supplier spend, and Method. Every total row is a SUM formula. Every margin and share is a division formula. The Health sheet's money totals point at the TOTAL cells of the detail sheets. Section 8 describes each sheet.
 
 **The processed CSV files** (`data/processed/`, in this repo) hold the two fact tables (592 and 180 rows), the inventory mart (40 rows), the supplier spend mart (8 rows), and sales by category (8 rows) and by month (6 rows).
 
@@ -288,7 +288,7 @@ The workbook holds values for the detail rows and live formulas for everything d
 
 ## 8. Outputs
 
-The project produces ten output files. Eight are in this repo. Two are built locally by the scripts and are not committed, because they are binary and rebuildable. I state which is which for every file, so nobody clones the repo and wonders where the workbook is.
+The project produces ten output files. Nine are in this repo. One — the warehouse database — is built locally by the scripts and is not committed, because it is binary and rebuildable. I state which is which for every file, so nobody clones the repo and wonders where anything is.
 
 **In this repo:**
 
@@ -302,15 +302,17 @@ The project produces ten output files. Eight are in this repo. Two are built loc
   - `sales_by_category.csv` — 8 category rows with lines, units, gross, and profit.
   - `sales_by_month.csv` — 6 month rows with lines, units, gross, and profit.
 
-**Built locally, not in this repo:**
-
-- **`data/processed/warehouse.db`** — the SQLite warehouse described in section 6, about 312 KB in my local copy. The `.gitignore` excludes `*.db`, because the database rebuilds from the scripts.
-- **`outputs/warehouse_health_SAMPLE.xlsx`** — the deliverable workbook, about 12 KB in my local copy. Five sheets:
+- **`outputs/warehouse_health_SAMPLE.xlsx`** — the deliverable workbook, about 12 KB, committed in this repo so it opens straight from a clone. Five sheets:
   - *Health* — row counts for 12 tables, data-quality tests passed and run, the pass rate as a live formula, raw sale lines rejected, and the four money totals as live formulas pointing at the detail sheets.
   - *Sales by category* — 8 categories with lines, units, gross, profit, a live margin formula on every row, and a SUM total row. Total margin 8.60%.
   - *Inventory value* — 40 products by stock value, biggest first, with purchased, sold, stock, value, status, and a SUM total row. Total PKR 7,724,910.
   - *Supplier spend* — 8 suppliers with PO lines, POs, products supplied, spend, a live share formula on every row, and a SUM total row. Total PKR 32,640,300, shares summing to 100%.
   - *Method* — how every number is made, with the sample's own counts computed from the warehouse, so a reader can check each figure.
+
+**Built locally, not in this repo:**
+
+- **`data/processed/warehouse.db`** — the SQLite warehouse described in section 6, about 312 KB in my local copy. The `.gitignore` excludes `*.db`, because the database rebuilds from the scripts.
+
 
 One gap in the outputs, stated plainly: the workbook has no month sheet, no customer sheet, and no product sales sheet. Month detail lives in `sales_by_month.csv`. Customer and product sales live in the warehouse, where they are one query away. The workbook shows health, category, inventory, and supplier views only.
 
@@ -360,7 +362,7 @@ The checks fall into these groups:
 
 Beyond the scripts, I verified the rebuild by hand for this document. I copied only the files in this repo to a clean folder, then ran the README steps: generate, build the warehouse, run the tests, build the workbook, run the checks. The regenerated raw CSV files, all six processed CSV files, and the test JSON came out byte-identical to the copies in the repo. All 16 tests and all 201 checks passed in the clean copy too.
 
-What the checks do not cover, I should state. They pin the SAMPLE's expected values, so on a real client's file they fail by design until the expected numbers are updated. They need the local-only files: without the warehouse and workbook built first, they stop cleanly and name the command to run. They check that the README and DQ report contain the verified figures as text. They do not read every number in those reports. And there is no test for an unknown customer or supplier, because staging does not guard those keys. Section 12 explains what happens instead.
+What the checks do not cover, I should state. They pin the SAMPLE's expected values, so on a real client's file they fail by design until the expected numbers are updated. They need the local warehouse database: without it built first, they stop cleanly and name the command to run. (The workbook ships in the repo, so a fresh clone already has it.) They check that the README and DQ report contain the verified figures as text. They do not read every number in those reports. And there is no test for an unknown customer or supplier, because staging does not guard those keys. Section 12 explains what happens instead.
 
 ## 10. How to run / reproduce
 
@@ -426,13 +428,13 @@ I keep this section blunt. A client should know the edges before paying, not aft
 - **Checks and four tests pin the sample.** Tests t01 to t04 expect exactly 2, 3, 2, and 1 defects. Tests t12 to t14 expect the sample period and 40 products. The 201 checks pin the sample's money totals and even the workbook TOTAL row positions. On client data they fail by design until updated, as section 10 states. The full 201 also need LibreOffice installed; without it, 11 checks fail with a named reason.
 - **Schema edges.** There are no indexes, no CHECK constraints in the fact tables, and foreign keys are enforced only on connections that turn enforcement on. At this scale none of that hurts. At a hundred times the rows, indexes and constraints stop being optional.
 - **No returns, discounts, tax, or expenses.** The model knows gross sales, standard-cost profit, purchase spend, and stock. It does not know net profit. A distributor's real bottom line needs the expense file too, which is a bigger engagement.
-- **The workbook file is not gitignored.** The `.gitignore` excludes `*.db`, the recalc scratch folder, and `__pycache__`. It does not exclude the workbook. The workbook is local-only by practice, not by rule, so it must be kept out of commits by hand.
+- **The workbook file is committed, the database is not.** The `.gitignore` excludes `*.db`, the recalc scratch folder, and `__pycache__`. It does not exclude the workbook, which is committed on purpose so a clone can open the deliverable immediately; rebuild it with `src/build_workbook.py` after changing data so the committed copy stays current.
 
 None of these limits break the core promise. The owner gets clean facts, named defects, stock and supplier answers, and money that reconciles from raw file to workbook, with tests that run the same way next month. The limits mark where this starter pack ends and a bigger engagement would begin.
 
 ## 13. File structure
 
-The repo on GitHub holds 48 files, including this document. I checked the repo contents against my local copy before writing this list. Two more files exist in my local copy only: the warehouse database and the workbook. They are binary and rebuildable, so they stay out of the repo, and the scripts rebuild them. I mark them local-only below so the list is honest about both places.
+The repo on GitHub holds 49 files, including this document and the workbook. One more file exists in my local copy only: the warehouse database. It is binary and rebuildable, so it stays out of the repo, and the scripts rebuild it. I mark it local-only below so the list is honest about both places.
 
 ```text
 p24-data-warehouse-starter-pack/
@@ -468,7 +470,7 @@ p24-data-warehouse-starter-pack/
 │   ├── test_results.json      Machine-readable test results
 │   └── warehouse_health_SAMPLE.xlsx
 │                              5-sheet live-formula workbook
-│                              (local-only, rebuilt by script)
+│                              (in repo, rebuilt by script)
 ├── sql/
 │   ├── schema.sql             Raw landing tables + star schema
 │   ├── stg_sales.sql          Sales staging: 4 rejection guards
